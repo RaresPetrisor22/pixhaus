@@ -264,7 +264,7 @@ sequenceDiagram
 
     PH->>API: DELETE /grants/:id
     API->>PG: UPDATE grant SET revoked_at = now(),<br/>revocation_epoch = epoch + 1
-    Note over CL,API: revoked_at kills the magic link;<br/>the epoch kills tokens already issued
+    Note over CL,API: revoked_at kills the magic link,<br/>the epoch kills tokens already issued
 ```
 
 This is the part of the system worth talking about. The tension: capability tokens want to be
