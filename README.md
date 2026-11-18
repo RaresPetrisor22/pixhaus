@@ -13,8 +13,6 @@ Upload photos, send a link, done — your clients never make an account.
 
 </div>
 
-> **Status: early development.** Not yet ready for production use. See the [roadmap](#roadmap).
-
 ## Demo
 
 A live instance runs at **[pixhausapp.com](https://pixhausapp.com)**. Registration is invite-only,
