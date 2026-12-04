@@ -13,14 +13,12 @@ Upload photos, send a link, done — your clients never make an account.
 
 </div>
 
-> **Status: early development.** Not yet ready for production use. See the [roadmap](#roadmap).
-
 ## Demo
 
 A live instance runs at **[pixhausapp.com](https://pixhausapp.com)**. Registration is invite-only,
 so use the demo studio:
 
-| Sign in as      | `demo@pixhausapp.com` · `<demo passphrase>`                        |
+| Sign in as      | `demo@pixhausapp.com` · `DemoAppPassword22`                        |
 | --------------- | ------------------------------------------------------------------ |
 | Or, as a client | `<share link printed by scripts/seed-demo.sh>` — no account needed |
 
