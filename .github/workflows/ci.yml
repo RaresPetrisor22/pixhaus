@@ -39,7 +39,7 @@ jobs:
 
       # packages/db/src/rls.test.ts skips itself without a reachable database,
       # so without this the tenant-isolation suite would pass by not running.
-      # Redis and MinIO are not started: nothing in the suite talks to them yet.
+      # Redis and RustFS are not started: nothing in the suite talks to them yet.
       - name: Start Postgres and migrate
         run: |
           cp .env.example .env

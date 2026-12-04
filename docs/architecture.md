@@ -37,7 +37,7 @@ flowchart TB
         MP["Mailpit / SMTP<br/>magic links"]
     end
 
-    OBJ[("Object storage<br/>MinIO local · S3-compatible prod")]
+    OBJ[("Object storage<br/>RustFS local · S3-compatible prod")]
 
     PH --> FE
     CL --> FE
@@ -58,7 +58,7 @@ whole thing cheap to run: steady-state serving cost is approximately zero, becau
 every download goes storage → browser directly. Your servers see bytes exactly once, during rendition
 generation.
 
-The storage node sits outside the compose box on purpose — it's behind a thin interface, so MinIO
+The storage node sits outside the compose box on purpose — it's behind a thin interface, so RustFS
 locally and any S3-compatible provider in production are configuration, not code.
 
 The frontend is drawn as its own node but is not its own service: the API serves the built SPA from

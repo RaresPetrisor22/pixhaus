@@ -5,7 +5,7 @@ name: pixhaus
 #
 # Two overlays sit beside it, selected by COMPOSE_FILE in .env:
 #
-#   docker-compose.dev.yml    MinIO and Mailpit, and the wiring that points the
+#   docker-compose.dev.yml    RustFS and Mailpit, and the wiring that points the
 #                             API and worker at them instead of at real services
 #   docker-compose.prod.yml   Caddy, which terminates TLS
 #

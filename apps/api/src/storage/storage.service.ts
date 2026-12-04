@@ -47,7 +47,7 @@ export class StorageService {
 
   /**
    * Signing only, built on the endpoint the BROWSER can reach. SigV4 signs the
-   * Host header, so a URL signed for `minio:9000` dies the moment it is pointed
+   * Host header, so a URL signed for `rustfs:9000` dies the moment it is pointed
    * at `localhost:9000`.
    */
   private readonly signer: S3Client;

@@ -9,7 +9,6 @@ Upload photos, send a link, done — your clients never make an account.
 ![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-5FA04E?logo=nodedotjs&logoColor=white)
 ![pnpm](https://img.shields.io/badge/pnpm-workspace-F69220?logo=pnpm&logoColor=white)
-![Status](https://img.shields.io/badge/status-early%20development-orange)
 
 </div>
 
@@ -71,7 +70,7 @@ Mentioned so the scope is clear; not built yet:
 | Jobs    | ![Redis](https://img.shields.io/badge/Redis%208-FF4438?logo=redis&logoColor=white) ![BullMQ](https://img.shields.io/badge/BullMQ-DB2233)                                                                                                                                       | Rendition queue and the reaper's 15-minute sweep                                 |
 | Images  | ![sharp](https://img.shields.io/badge/sharp-99CC00) ![libvips](https://img.shields.io/badge/libvips-8A4FFF)                                                                                                                                                                    | Not ImageMagick — the memory profile matters on 40 MB files                      |
 | Web     | ![React](https://img.shields.io/badge/React%2019-61DAFB?logo=react&logoColor=black) ![Vite](https://img.shields.io/badge/Vite%208-646CFF?logo=vite&logoColor=white) ![Tailwind](https://img.shields.io/badge/Tailwind%204-06B6D4?logo=tailwindcss&logoColor=white)             | Served by the API from the same origin: no CORS, one cookie                      |
-| Storage | ![MinIO](https://img.shields.io/badge/MinIO-C72E49?logo=minio&logoColor=white) ![Cloudflare R2](https://img.shields.io/badge/Cloudflare%20R2-F38020?logo=cloudflare&logoColor=white)                                                                                           | Behind a thin interface — any S3-compatible provider is config, not code         |
+| Storage | ![RustFS](https://img.shields.io/badge/RustFS-0B5FFF) ![Cloudflare R2](https://img.shields.io/badge/Cloudflare%20R2-F38020?logo=cloudflare&logoColor=white)                                                                                                                    | Behind a thin interface — any S3-compatible provider is config, not code         |
 | Runtime | ![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white) ![Caddy](https://img.shields.io/badge/Caddy-1F88C0?logo=caddy&logoColor=white) ![Node](https://img.shields.io/badge/Node%2024-5FA04E?logo=nodedotjs&logoColor=white)               | One `docker compose up`; Caddy terminates TLS in production                      |
 | Tooling | ![pnpm](https://img.shields.io/badge/pnpm-F69220?logo=pnpm&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white) ![Prettier](https://img.shields.io/badge/Prettier-F7B93E?logo=prettier&logoColor=black) | Workspace monorepo; CI runs format, lint, typecheck, build, tests and migrations |
 
@@ -95,7 +94,7 @@ flowchart TB
         MP["Mailpit / SMTP<br/>magic links"]
     end
 
-    OBJ[("Object storage<br/>MinIO local · S3-compatible prod")]
+    OBJ[("Object storage<br/>RustFS local · S3-compatible prod")]
 
     PH --> FE
     CL --> FE
@@ -143,7 +142,7 @@ cp .env.example .env
 docker compose up -d --wait
 ```
 
-That is the whole thing — no Node install required. Compose starts Postgres, Redis, MinIO (local S3)
+That is the whole thing — no Node install required. Compose starts Postgres, Redis, RustFS (local S3)
 and Mailpit (catches outgoing email at http://localhost:8025), applies the database migrations, and
 serves the API and the web app on http://localhost:3000. No external accounts needed to try it.
 
@@ -240,7 +239,7 @@ Stop the containerised API first (`docker compose stop api`) or the two will fig
 
 **Three compose files, selected by `COMPOSE_FILE` in `.env`.** The base `docker-compose.yml` is
 production-shaped — Postgres, Redis, the migration runner, the API and the worker, with nothing
-standing in for anything. `docker-compose.dev.yml` adds MinIO and Mailpit and points the API at them;
+standing in for anything. `docker-compose.dev.yml` adds RustFS and Mailpit and points the API at them;
 `docker-compose.prod.yml` adds Caddy. `.env.example` selects the dev overlay, so `docker compose up`
 still needs no flags.
 
@@ -328,12 +327,12 @@ See [ADR 0001](docs/adr/0001-capability-grants-instead-of-client-accounts.md) an
 
 | Variable                                    | Description                                                             |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
-| `STORAGE_ENDPOINT`                          | S3-compatible endpoint the API itself uses (MinIO, R2, B2, Wasabi)      |
+| `STORAGE_ENDPOINT`                          | S3-compatible endpoint the API itself uses (RustFS, R2, B2, Wasabi)     |
 | `STORAGE_PUBLIC_ENDPOINT`                   | Endpoint baked into presigned URLs — see below. Defaults to the above   |
 | `STORAGE_REGION`                            | Region string the SDK requires — value is provider-specific             |
 | `STORAGE_BUCKET`                            | Bucket name                                                             |
 | `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Bucket credentials — scope them to this bucket only                     |
-| `STORAGE_FORCE_PATH_STYLE`                  | `true` for MinIO; provider-dependent otherwise                          |
+| `STORAGE_FORCE_PATH_STYLE`                  | `true` for RustFS; provider-dependent otherwise                         |
 | `DATABASE_URL`                              | Postgres connection string                                              |
 | `REDIS_URL`                                 | Redis connection string — backs the job queue                           |
 | `SMTP_URL`                                  | Outgoing mail — magic links and verification                            |
@@ -364,13 +363,13 @@ download multi-gigabyte galleries.
 
 **Two endpoints, and they are not interchangeable.** SigV4 signs the `Host` header, so a presigned URL
 cannot be re-pointed at a different origin after signing — it has to be signed with the origin whoever
-uses it will actually reach. `STORAGE_ENDPOINT` is how the API reaches the bucket (`minio:9000` inside
+uses it will actually reach. `STORAGE_ENDPOINT` is how the API reaches the bucket (`rustfs:9000` inside
 compose); `STORAGE_PUBLIC_ENDPOINT` is what goes into presigned URLs handed to a browser
 (`localhost:9000`). In production both are the same public hostname and the distinction disappears.
 
-**The bucket needs CORS**, because the browser PUTs to it directly. Compose sets
-`MINIO_API_CORS_ALLOW_ORIGIN` for you. On a real provider, allow `PUT` and `GET` from your `APP_URL`
-with `content-type` and `content-length` in the allowed headers, and expose `etag`.
+**The bucket needs CORS**, because the browser PUTs to it directly. Compose sets that rule on the
+bucket for you (the `storage-init` service). On a real provider, allow `PUT` and `GET` from your
+`APP_URL` with `content-type` and `content-length` in the allowed headers, and expose `etag`.
 
 ## Roadmap
 

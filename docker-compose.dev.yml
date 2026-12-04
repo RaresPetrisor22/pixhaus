@@ -1,73 +1,70 @@
 # Development overlay: the two services production replaces with real ones.
 #
-#   MinIO    stands in for S3-compatible object storage
+#   RustFS   stands in for S3-compatible object storage (R2 in production)
 #   Mailpit  catches outgoing SMTP instead of delivering it
 #
 # Selected by COMPOSE_FILE in .env, so `docker compose up` picks it up with no
 # extra flags. Production simply does not list it.
 
 services:
-  minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+  # MinIO's own images were withdrawn — first from Docker Hub, then from quay.io
+  # (pulls now fail with `unauthorized`). RustFS is an Apache-2.0, S3-compatible
+  # server that fills the same role. Production never runs this: it uses R2.
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
 
     restart: unless-stopped
 
-    command: ['server', '/data', '--console-address', ':9001']
-
     environment:
-      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY in .env}
-      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY in .env}
-
-      # The browser PUTs straight to this origin, so the bucket needs CORS.
-      MINIO_API_CORS_ALLOW_ORIGIN: ${APP_URL:-http://localhost:3000}
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY in .env}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ':9000'
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_CONSOLE_ADDRESS: ':9001'
 
     ports:
-      - '127.0.0.1:${MINIO_PORT:-9000}:9000'
-      - '127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001'
+      - '127.0.0.1:${RUSTFS_PORT:-9000}:9000'
+      - '127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001'
 
     volumes:
-      - minio-data:/data
+      - rustfs-data:/data
 
     healthcheck:
-      # The minio/minio image ships no shell utilities (no curl, wget, or mc) —
-      # only bash and coreutils. This hits MinIO's own /minio/health/live
-      # endpoint using bash's built-in /dev/tcp, verified against a live
-      # container before being wired in here.
-      test:
-        [
-          'CMD',
-          'bash',
-          '-c',
-          'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /minio/health/live HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" >&3; read -r line <&3; [[ "$$line" == *200* ]]',
-        ]
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:9000/health']
       interval: 5s
       timeout: 5s
       retries: 12
       start_period: 10s
 
-  # One-shot: creates the bucket and locks it to private, then exits 0. R2 has
-  # no equivalent step — the bucket is made once in the dashboard.
-  minio-init:
-    image: quay.io/minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+  # One-shot: creates the bucket (private by default) and gives it the CORS rule
+  # the browser's direct PUT needs, then exits 0. Plain S3 API calls through the
+  # AWS CLI, so it does not care which S3-compatible server is behind it. R2 has
+  # no equivalent step — the bucket and its CORS rule are made once in the
+  # dashboard.
+  storage-init:
+    image: amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49
 
     depends_on:
-      minio:
+      rustfs:
         condition: service_healthy
 
     environment:
-      STORAGE_ENDPOINT: http://minio:9000
-      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?}
-      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?}
+      AWS_ENDPOINT_URL: http://rustfs:9000
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY:?}
+      AWS_DEFAULT_REGION: ${STORAGE_REGION:-us-east-1}
       STORAGE_BUCKET: ${STORAGE_BUCKET:?set STORAGE_BUCKET in .env}
+      # The browser PUTs straight to the bucket from this origin.
+      APP_URL: ${APP_URL:-http://localhost:3000}
 
     entrypoint: ['/bin/sh', '-c']
     command:
       - |
         set -eu
-        mc alias set local "$$STORAGE_ENDPOINT" "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY"
-        mc mb --ignore-existing "local/$$STORAGE_BUCKET"
-        mc anonymous set none "local/$$STORAGE_BUCKET"
-        echo "bucket $$STORAGE_BUCKET ready (private)"
+        aws s3api head-bucket --bucket "$$STORAGE_BUCKET" 2>/dev/null           || aws s3api create-bucket --bucket "$$STORAGE_BUCKET" >/dev/null
+        aws s3api put-bucket-cors --bucket "$$STORAGE_BUCKET" --cors-configuration           "{\"CORSRules\":[{\"AllowedOrigins\":[\"$$APP_URL\"],\"AllowedMethods\":[\"GET\",\"PUT\",\"HEAD\"],\"AllowedHeaders\":[\"*\"],\"ExposeHeaders\":[\"ETag\"],\"MaxAgeSeconds\":3600}]}"
+        echo "bucket $$STORAGE_BUCKET ready (private, CORS for $$APP_URL)"
 
     restart: 'no'
 
@@ -86,10 +83,10 @@ services:
     depends_on:
       mailpit:
         condition: service_started
-      minio:
+      rustfs:
         condition: service_healthy
-      # Not just minio: the bucket has to exist before /readyz can HEAD it.
-      minio-init:
+      # Not just rustfs: the bucket has to exist before /readyz can HEAD it.
+      storage-init:
         condition: service_completed_successfully
 
     environment:
@@ -97,19 +94,19 @@ services:
       # .env copies point at localhost, because those are for tooling run from
       # your shell — `pnpm api`, `pnpm db:migrate`, the smoke script.
       SMTP_URL: smtp://mailpit:1025
-      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ENDPOINT: http://rustfs:9000
 
       # What goes into a presigned URL, so it has to be what the BROWSER can
       # reach — which is the published port, not a compose service name.
-      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:${MINIO_PORT:-9000}}
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:${RUSTFS_PORT:-9000}}
 
   worker:
     depends_on:
-      minio:
+      rustfs:
         condition: service_healthy
 
     environment:
-      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ENDPOINT: http://rustfs:9000
 
 volumes:
-  minio-data:
+  rustfs-data:
